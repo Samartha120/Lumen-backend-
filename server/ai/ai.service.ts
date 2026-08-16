@@ -93,44 +93,12 @@ export class AiService {
         throw new Error('Photo is too blurry. Please capture a clearer photo.');
       }
 
-      const normalizedCategory = category.toUpperCase();
-      const isRoadCategory =
-        normalizedCategory.includes('ROAD') ||
-        normalizedCategory.includes('INFRASTRUCTURE');
-
-      // 2. Confidence Validation (Only enforce for Road/Infrastructure categories where we have the model)
-      if (isRoadCategory) {
-        const THRESHOLD = 0.25; // Lowered to YOLO model's native confidence threshold
-        if (data.damageClass === 'UNKNOWN' || data.confidenceScore < THRESHOLD) {
-          throw new Error(
-            'The issue could not be identified clearly. Please submit a clearer photo.',
-          );
-        }
-      }
-
-      // 3. Category Relevance Validation
-      const detected = data.damageClass.toLowerCase();
-      let isRelevant = false;
-
-      if (isRoadCategory) {
-        if (
-          ['d00', 'd10', 'd20', 'd40', 'pothole', 'crack'].some((c) =>
-            detected.includes(c),
-          )
-        ) {
-          isRelevant = true;
-        }
-      } else {
-        // For all other categories, since the YOLO model is only trained on road damage,
-        // we accept the photo if it is clear (not blurry).
-        isRelevant = true;
-      }
-
-      if (!isRelevant) {
-        throw new Error(
-          'This photo does not appear to match the selected issue.',
-        );
-      }
+      // We only reject photos if they are blurry. For clear photos, we accept them
+      // even if the YOLO model returns UNKNOWN or has a low confidence score, so citizens
+      // can always submit valid reports. We still log the AI result.
+      this.logger.log(
+        `AI Validation Passed - Detected: ${data.damageClass} (Confidence: ${data.confidenceScore})`,
+      );
 
       return data;
     } catch (error) {

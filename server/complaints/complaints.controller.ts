@@ -9,6 +9,7 @@ import {
   Query,
   UseInterceptors,
   Req,
+  Delete,
 } from '@nestjs/common';
 import { ComplaintsService } from './complaints.service';
 import { CreateComplaintDto } from './dto/create-complaint.dto';
@@ -107,5 +108,12 @@ export class ComplaintsController {
     @Body() updateComplaintDto: UpdateComplaintDto,
   ) {
     return this.complaintsService.update(id, updateComplaintDto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a complaint by ID' })
+  remove(@Param('id') id: string, @CurrentUser() user: PrismaClient.User) {
+    return this.complaintsService.remove(id, user);
   }
 }

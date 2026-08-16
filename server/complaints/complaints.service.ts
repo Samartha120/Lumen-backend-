@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
@@ -294,5 +295,46 @@ export class ComplaintsService {
     this.notificationsGateway.emitComplaintUpdate(id, updated);
 
     return updated;
+  }
+
+  async remove(id: string, user: User) {
+    const complaint = await this.prisma.complaint.findUnique({
+      where: { id },
+    });
+
+    if (!complaint) {
+      throw new NotFoundException(`Complaint with ID ${id} not found`);
+    }
+
+    // Citizens can only delete their own complaints; admins can delete any
+    if (
+      complaint.reporterId !== user.id &&
+      user.role !== 'ADMIN' &&
+      user.role !== 'SUPER_ADMIN'
+    ) {
+      throw new ForbiddenException(
+        'You do not have permission to delete this complaint',
+      );
+    }
+
+    // Clean up dependent child relations to avoid foreign key constraint violations
+    await this.prisma.complaintTimeline.deleteMany({
+      where: { complaintId: id },
+    });
+
+    await this.prisma.dispatchRecord.deleteMany({
+      where: { complaintId: id },
+    });
+
+    await this.prisma.aiPrediction.deleteMany({
+      where: { complaintId: id },
+    });
+
+    await this.prisma.complaint.delete({
+      where: { id },
+    });
+
+    this.logger.log(`Complaint ${id} deleted by user ${user.id}`);
+    return { success: true, message: 'Complaint deleted successfully' };
   }
 }
