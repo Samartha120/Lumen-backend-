@@ -30,39 +30,18 @@ export class ComplaintsService {
 
   private async getNextTrackingId(tx?: any): Promise<string> {
     const prisma = tx || this.prisma;
-    const lastComplaint = await prisma.complaint.findFirst({
-      where: {
-        trackingId: {
-          startsWith: 'CMP-',
-        },
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
-
-    let nextNumber = 10245;
-    if (lastComplaint) {
-      const parts = lastComplaint.trackingId.split('-');
-      const num = parseInt(parts[1], 10);
-      if (!isNaN(num) && num < 100000000) {
-        nextNumber = num + 1;
-      } else {
-        const allComplaints = await prisma.complaint.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 100,
-        });
-        for (const c of allComplaints) {
-          const p = c.trackingId.split('-');
-          const n = parseInt(p[1], 10);
-          if (!isNaN(n) && n < 100000000) {
-            nextNumber = n + 1;
-            break;
-          }
-        }
-      }
+    try {
+      // Create sequence if it doesn't exist, starting from 10500 to guarantee no conflicts
+      await prisma.$executeRawUnsafe(`CREATE SEQUENCE IF NOT EXISTS complaint_tracking_seq START 10500`);
+      
+      const result: any = await prisma.$queryRawUnsafe(`SELECT nextval('complaint_tracking_seq') AS seq`);
+      const nextNumber = Number(result[0].seq);
+      return `CMP-${nextNumber}`;
+    } catch (error) {
+      this.logger.error('Failed to get sequence from database, falling back to count', error);
+      const count = await prisma.complaint.count();
+      return `CMP-${10500 + count}`;
     }
-    return `CMP-${nextNumber}`;
   }
 
   async create(createComplaintDto: CreateComplaintDto, user: User) {
@@ -177,6 +156,9 @@ export class ComplaintsService {
           status: 'COMPLETED',
         },
       });
+
+      // Synchronously update the complaint with AI prediction results and sync to Web Dashboard
+      await this.aiService.updateComplaintWithAiResult(complaint.id, aiValidationResult);
     }
 
     const finalComplaint = await this.prisma.complaint.findUnique({
@@ -184,7 +166,8 @@ export class ComplaintsService {
       include: { aiPrediction: true },
     });
 
-    if (finalComplaint) {
+    // If AI validation wasn't run/successful, we still sync the initial complaint to the dashboard
+    if (finalComplaint && !aiValidationResult) {
       this.syncService.syncComplaintToWebDashboard(finalComplaint);
     }
 
@@ -303,7 +286,8 @@ export class ComplaintsService {
     });
 
     if (!complaint) {
-      throw new NotFoundException(`Complaint with ID ${id} not found`);
+      // If already deleted or doesn't exist, return success for idempotency
+      return { success: true, message: 'Complaint deleted successfully (already gone)' };
     }
 
     // Citizens can only delete their own complaints; admins can delete any

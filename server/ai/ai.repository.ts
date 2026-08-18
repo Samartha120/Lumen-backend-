@@ -84,7 +84,7 @@ export class AiRepository {
       else if (result.severity > 3) priority = 'HIGH';
     }
 
-    await this.prisma.complaint.update({
+    const updatedComplaint = await this.prisma.complaint.update({
       where: { id: complaintId },
       data: {
         category: result.damageClass,
@@ -92,7 +92,18 @@ export class AiRepository {
         severity: result.severity,
         priority,
       },
+      include: {
+        aiPrediction: true,
+      },
     });
+
+    try {
+      const { SyncService } = require('../sync/sync.service');
+      const syncService = new SyncService();
+      syncService.syncComplaintToWebDashboard(updatedComplaint);
+    } catch (e) {
+      this.logger.error('Failed to sync updated AI complaint to web dashboard', e);
+    }
 
     this.logger.log('Database updated');
   }

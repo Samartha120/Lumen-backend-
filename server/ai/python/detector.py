@@ -11,7 +11,7 @@ from postprocess import format_single_prediction, merge_video_predictions
 from preprocess import download_image_async, download_video_frames_async
 
 logger = logging.getLogger("uvicorn.error")
-
+                                                
 class YOLODetector:
     model: Optional[YOLO]
     device: Optional[str]
@@ -20,7 +20,7 @@ class YOLODetector:
     _running: bool
 
     def __init__(self):
-        self.model = None
+        self.model = None                     
         self.device = None
         self.queue = None
         self.worker_task = None
@@ -29,7 +29,6 @@ class YOLODetector:
     def load_model(self):
         logger.info(f"Loading YOLO model from {settings.MODEL_PATH}...")
         
-        # Determine device
         if settings.DEVICE:
             self.device = settings.DEVICE
         else:
@@ -37,16 +36,16 @@ class YOLODetector:
             
         logger.info(f"Using device: {self.device}")
         
-        # Explicit CPU threading optimization
+        
         if self.device == "cpu":
             logger.info(f"Setting PyTorch CPU threads to {settings.TORCH_NUM_THREADS}")
             torch.set_num_threads(settings.TORCH_NUM_THREADS)
         
-        # Load model; fail fast if model file cannot be loaded
+      
         try:
             self.model = YOLO(settings.MODEL_PATH)
             
-            # Pre-warm model to allocate memory cache and warm up execution engine
+          
             logger.info("Pre-warming YOLO model...")
             dummy_input = np.zeros((640, 640, 3), dtype=np.uint8)
             self.model.predict(source=dummy_input, device=self.device, verbose=False)
@@ -65,7 +64,7 @@ class YOLODetector:
         gc.collect()
         logger.info("YOLO model unloaded successfully and memory released.")
 
-
+                                                      
     async def start_worker(self):
         """Starts the background dynamic batching worker task."""
         self.queue = asyncio.Queue(maxsize=settings.MAX_QUEUE_SIZE)
@@ -79,13 +78,13 @@ class YOLODetector:
         self._running = False
         if self.worker_task:
             self.worker_task.cancel()
-            try:
+            try:                                     
                 await self.worker_task
             except asyncio.CancelledError:
                 pass
             self.worker_task = None
         logger.info("Dynamic batching worker stopped.")
-            
+                                               
     async def predict_image(self, url: str) -> dict:
         if not self.model:
             raise RuntimeError("YOLO model not loaded")
@@ -98,26 +97,25 @@ class YOLODetector:
         future = asyncio.Future()
         item = {"image": image, "future": future}
         
-        # Attempt to enqueue. If full, raise QueueFull immediately (triggers 503)
         try:
             self.queue.put_nowait(item)
         except asyncio.QueueFull:
             logger.warning("Inference queue is full. Rejecting request.")
             raise asyncio.QueueFull("Inference queue capacity exceeded. Please retry later.")
             
-        # Calculate blur score synchronously while YOLO is running in background queue
+   
         from preprocess import calculate_blur_score
         blur_score = calculate_blur_score(image)
         is_blurry = blur_score < settings.BLUR_THRESHOLD
         
-        # Await the future until resolved by the background batching worker
+     
         pred = await future
         
         pred["blur_score"] = blur_score
         pred["is_blurry"] = is_blurry
         
         return pred
-        
+                                               
     async def predict_video(self, url: str) -> dict:
         if not self.model:
             raise RuntimeError("YOLO model not loaded")
@@ -132,7 +130,7 @@ class YOLODetector:
             
         logger.info(f"Submitting {len(frames)} frames to dynamic batching queue...")
         
-        # Check if queue can accommodate all frames to prevent partial submission
+       
         if self.queue.qsize() + len(frames) > settings.MAX_QUEUE_SIZE:
             logger.warning("Inference queue lacks capacity to accept video request.")
             raise asyncio.QueueFull("Inference queue capacity exceeded. Please retry later.")
@@ -145,13 +143,11 @@ class YOLODetector:
                 self.queue.put_nowait(item)
                 futures.append(future)
         except asyncio.QueueFull:
-            # Clean up and cancel any enqueued frames in this batch
             for fut in futures:
                 if not fut.done():
                     fut.set_exception(asyncio.QueueFull("Queue became full during submission."))
             raise asyncio.QueueFull("Inference queue capacity exceeded.")
             
-        # Wait for all frame predictions to resolve
         results = await asyncio.gather(*futures)
         logger.info("Video prediction processing complete.")
         return merge_video_predictions(results)
@@ -164,20 +160,19 @@ class YOLODetector:
                     logger.error("Queue is not initialized in worker loop.")
                     await asyncio.sleep(0.1)
                     continue
-                    
-                # Wait for at least one item from the queue
+            
                 first_item = await self.queue.get()
                 self.queue.task_done()
                 
                 batch = [first_item]
                 start_time = time.time()
                 
-                # Accumulate further items up to MAX_BATCH_SIZE or timeout expiration
+               
                 while len(batch) < settings.MAX_BATCH_SIZE:
-                    time_elapsed = (time.time() - start_time) * 1000.0  # in ms
+                    time_elapsed = (time.time() - start_time) * 1000.0  
                     time_left = settings.BATCH_TIMEOUT_MS - time_elapsed
                     if time_left <= 0:
-                        break
+                        break                      
                     
                     try:
                         item = await asyncio.wait_for(self.queue.get(), timeout=max(0.001, time_left / 1000.0))
@@ -185,8 +180,7 @@ class YOLODetector:
                         self.queue.task_done()
                     except asyncio.TimeoutError:
                         break
-                
-                # Filter out cancelled futures (e.g. client disconnected before inference)
+               
                 active_batch = [item for item in batch if not item["future"].done()]
                 if active_batch:
                     try:
@@ -209,7 +203,7 @@ class YOLODetector:
         images = [item["image"] for item in batch]
         futures = [item["future"] for item in batch]
         
-        # Run inference in worker thread pool to avoid blocking the event loop
+
         try:
             logger.info("YOLO started")
             results = await asyncio.to_thread(
@@ -219,7 +213,7 @@ class YOLODetector:
                 device=self.device,
                 verbose=False
             )
-            logger.info("YOLO completed")
+            logger.info("YOLO completed")     
             
             for i, result in enumerate(results):
                 pred = format_single_prediction(result, self.model.names)
@@ -231,5 +225,5 @@ class YOLODetector:
                     fut.set_exception(e)
             raise e
 
-# Singleton instance
+
 detector = YOLODetector()

@@ -4,6 +4,12 @@
   "sourceRoot": "server",
   "compilerOptions": {
     "deleteOutDir": true,
-    "assets": ["**/*.png"]
+    "assets": [
+      {
+        "include": "**/*.png",
+        "outDir": "dist/server",
+        "watchAssets": true
+      }
+    ]
   }
 }

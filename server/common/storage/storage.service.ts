@@ -179,4 +179,8 @@ export class StorageService {
       throw new InternalServerErrorException('Failed to generate signed URL');
     }
   }
+
+  getPublicObjectUrl(key: string): string {
+    return `https://${this.bucketName}.s3.${this.configService.get<string>('AWS_REGION')}.amazonaws.com/${encodeURI(key)}`;
+  }
 }

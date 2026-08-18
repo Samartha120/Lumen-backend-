@@ -110,6 +110,27 @@ enum ComplaintStatus {
 }
 
 
+enum MediaType {
+  ORIGINAL
+  PROCESSED
+  PROOF
+}
+
+model ComplaintMedia {
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  storageKey  String
+  bucket      String
+  fileName    String
+  mimeType    String?
+  fileSize    Int?
+  mediaType   MediaType
+  createdAt   DateTime  @default(now())
+
+  @@map("complaint_media")
+}
+
 model Complaint {
   id          String   @id @default(uuid())
   trackingId  String   @unique
@@ -135,6 +156,8 @@ model Complaint {
   reporter    User?     @relation("ReportedComplaints", fields: [reporterId], references: [id])
 
   aiPrediction AiPrediction?
+
+  media       ComplaintMedia[]
 
   timeline    ComplaintTimeline[]
   dispatchRecords DispatchRecord[]

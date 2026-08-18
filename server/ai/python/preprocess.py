@@ -20,7 +20,7 @@ def calculate_blur_score(image: np.ndarray) -> float:
     Lower score means more blurry.
     """
     if len(image.shape) == 3:
-        gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     else:
         gray = image
     score = cv2.Laplacian(gray, cv2.CV_64F).var()
@@ -83,7 +83,7 @@ async def download_image_async(url: str) -> np.ndarray:
             bytes_buffer.seek(0)
             image = Image.open(bytes_buffer).convert("RGB")
             logger.info("Image downloaded")
-            return np.array(image)
+            return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 async def download_video_frames_async(url: str, frames_per_second: int = 1) -> list[np.ndarray]:
     """
@@ -152,8 +152,7 @@ def _extract_video_frames(file_path: str, frames_per_second: int) -> list[np.nda
                     logger.warning(f"Video extraction capped at maximum frame limit of {settings.MAX_VIDEO_FRAMES}.")
                     break
                     
-                frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                frames.append(frame_rgb)
+                frames.append(frame)
                 
             count += 1
     finally:

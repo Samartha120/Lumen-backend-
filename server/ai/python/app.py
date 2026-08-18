@@ -97,7 +97,9 @@ async def detect_image(req: DetectRequest):
         result["metadata"] = {
             "processingTimeMs": int(elapsed * 1000),
             "device": detector.device,
-            "type": "image"
+            "type": "image",
+            "width": result.pop("width", 0),
+            "height": result.pop("height", 0)
         }
         logger.info(f"Image inference completed in {int(elapsed * 1000)}ms.")
         logger.info("Prediction returned")
@@ -129,7 +131,9 @@ async def detect_video(req: DetectRequest):
             "processingTimeMs": int(elapsed * 1000),
             "device": detector.device,
             "type": "video",
-            "sampleRateFps": settings.VIDEO_SAMPLE_RATE
+            "sampleRateFps": settings.VIDEO_SAMPLE_RATE,
+            "width": result.pop("width", 0),
+            "height": result.pop("height", 0)
         }
         logger.info(f"Video inference completed in {int(elapsed * 1000)}ms.")
         return result

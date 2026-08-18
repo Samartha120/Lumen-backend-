@@ -335,4 +335,8 @@ export class AiService {
   async getPrediction(complaintId: string) {
     return this.aiRepository.getPredictionByComplaintId(complaintId);
   }
+
+  async updateComplaintWithAiResult(complaintId: string, result: any) {
+    return this.aiRepository.updateComplaintWithAiResult(complaintId, result);
+  }
 }

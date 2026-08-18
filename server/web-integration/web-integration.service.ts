@@ -255,6 +255,8 @@ interface ComplaintWithRelations {
   longitude: number | null;
   imageUrl: string | null;
   createdAt: Date;
+  severity: number | null;
+  confidence: number | null;
   reporter?: { fullName: string | null } | null;
   aiPrediction?: {
     damageClass: string;
@@ -456,8 +458,8 @@ export class WebIntegrationService implements OnModuleInit {
 
   private formatComplaint(c: ComplaintWithRelations) {
     const aiPred = c.aiPrediction;
-    const severityScore = aiPred?.confidenceScore
-      ? aiPred.confidenceScore * 100
+    const severityScore = c.severity !== null && c.severity !== undefined
+      ? c.severity * 20 // Map 0-5 to 0-100
       : 35.0;
     let severityBand = 'MODERATE';
     if (severityScore >= 75) severityBand = 'SEVERE';
@@ -621,23 +623,63 @@ export class WebIntegrationService implements OnModuleInit {
       orderBy: { createdAt: 'desc' },
     });
 
-    const formatted = dbComplaints.map((c) => this.formatComplaint(c));
-    return { complaints: formatted };
+    return { complaints: dbComplaints };
+  }
+  private getComplaintWhere(ref: string) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
+    return isUuid ? { id: ref } : { trackingId: ref };
   }
 
   async getComplaintDetail(ref: string) {
     const dbComplaint = await this.prisma.complaint.findFirst({
-      where: { trackingId: ref },
+      where: this.getComplaintWhere(ref),
       include: {
         aiPrediction: true,
         dispatchRecords: true,
-        reporter: { select: { fullName: true } },
-        timeline: { include: { performedBy: { select: { fullName: true } } } },
+        reporter: { select: { fullName: true, email: true } },
+        timeline: { orderBy: { createdAt: 'asc' }, include: { performedBy: { select: { fullName: true } } } },
       },
-    });
+    }) as any;
 
     if (!dbComplaint) throw new NotFoundException(`Complaint ${ref} not found`);
-    return { complaint: this.formatComplaint(dbComplaint) };
+    
+    if (dbComplaint.aiPrediction) {
+      try {
+        let rawBoxes = dbComplaint.aiPrediction.boundingBoxes;
+        if (typeof rawBoxes === 'string') {
+          rawBoxes = JSON.parse(rawBoxes);
+        }
+
+        const mappedBoxes = (Array.isArray(rawBoxes) ? rawBoxes : []).map((box: any) => {
+          if (Array.isArray(box)) return box;
+          if (box && typeof box === 'object') {
+            const xmin = box.xmin ?? 0;
+            const ymin = box.ymin ?? 0;
+            const xmax = box.xmax ?? 0;
+            const ymax = box.ymax ?? 0;
+            return [xmin, ymin, xmax - xmin, ymax - ymin];
+          }
+          return [0, 0, 0, 0];
+        });
+
+        (dbComplaint.aiPrediction as any).boundingBoxes = mappedBoxes;
+
+        let rawMeta = dbComplaint.aiPrediction.metadata;
+        if (typeof rawMeta === 'string') {
+          rawMeta = JSON.parse(rawMeta);
+        }
+        
+        const metadataObj = (rawMeta && typeof rawMeta === 'object') ? { ...rawMeta } : {};
+        if (!metadataObj.width) metadataObj.width = 640;
+        if (!metadataObj.height) metadataObj.height = 640;
+
+        (dbComplaint.aiPrediction as any).metadata = metadataObj;
+      } catch (e) {
+        console.error("Failed to parse/map AI prediction:", e);
+      }
+    }
+
+    return dbComplaint;
   }
 
   async createComplaint(body: any, userId: string) {
@@ -666,7 +708,7 @@ export class WebIntegrationService implements OnModuleInit {
 
   async transitionComplaint(ref: string, to: string, userId: string) {
     const complaint = await this.prisma.complaint.findFirst({
-      where: { trackingId: ref },
+      where: this.getComplaintWhere(ref),
     });
 
     if (!complaint) throw new NotFoundException('Complaint not found');
@@ -691,7 +733,7 @@ export class WebIntegrationService implements OnModuleInit {
 
   async resolveDuplicate(ref: string, action: string, userId: string) {
     const complaint = await this.prisma.complaint.findFirst({
-      where: { trackingId: ref },
+      where: this.getComplaintWhere(ref),
     });
 
     if (!complaint) throw new NotFoundException('Complaint not found');
@@ -716,7 +758,7 @@ export class WebIntegrationService implements OnModuleInit {
 
   async verifyRepair(ref: string, file: any, userId: string) {
     const complaint = await this.prisma.complaint.findFirst({
-      where: { trackingId: ref },
+      where: this.getComplaintWhere(ref),
     });
 
     if (!complaint) throw new NotFoundException('Complaint not found');

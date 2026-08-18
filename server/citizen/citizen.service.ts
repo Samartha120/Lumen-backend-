@@ -105,7 +105,7 @@ export class CitizenService {
       priorityMap[prio] = (priorityMap[prio] || 0) + 1;
 
       // AI Insights
-      if (c.aiPrediction) {
+      if (c.aiPrediction && c.aiPrediction.status === 'COMPLETED') {
         totalAiProcessed++;
         totalConfidence += c.aiPrediction.confidenceScore;
       }
